@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" translate="no">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <title>Rosas para ti 🌹</title>
 <meta name="description" content="Un ramo de rosas que crece y se arma solo para ti." />
+<meta name="google" content="notranslate" />
+<meta property="og:locale" content="es_ES" />
 <meta property="og:title" content="Rosas para ti 🌹" />
 <meta property="og:description" content="Abre el enlace y mira crecer tu ramo de rosas." />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌹</text></svg>" />
@@ -22,6 +24,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   canvas { display: block; position: fixed; inset: 0; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(5,0,4,.55) 100%); }
   .msg {
     position: fixed; left: 0; right: 0; text-align: center; pointer-events: none;
     opacity: 0; transition: opacity 1.6s ease, transform 1.6s ease;
@@ -35,7 +38,7 @@
   #final p { font-size: clamp(15px, 2.6vw, 22px); margin-top: 6px; }
   #from { font-family: 'Great Vibes', cursive; font-size: clamp(24px, 4.5vw, 38px) !important; color: #ffc2d4; }
   #replay {
-    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
     background: rgba(255, 190, 210, .12); color: #ffe0ea; border: 1px solid rgba(255, 190, 210, .4);
     padding: 10px 22px; border-radius: 999px; font: 500 15px 'Quicksand', sans-serif; cursor: pointer;
     opacity: 0; pointer-events: none; transition: opacity 1.2s ease, background .3s;
@@ -43,15 +46,16 @@
   }
   #replay.show { opacity: 1; pointer-events: auto; }
   #replay:hover { background: rgba(255, 190, 210, .25); }
-  #hint { position: fixed; bottom: 70px; left: 0; right: 0; text-align: center; font-size: 13px; opacity: 0; transition: opacity 1.2s; color: #e9aabd; pointer-events: none; }
+  #hint { position: fixed; bottom: 60px; left: 0; right: 0; text-align: center; font-size: 13px; opacity: 0; transition: opacity 1.2s; color: #e9aabd; pointer-events: none; }
   #hint.show { opacity: .75; }
   #nowebgl { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; font-size: 22px; padding: 24px; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
 </script>
 </head>
 <body>
+<div id="vignette"></div>
 <div id="intro" class="msg">Algo especial está creciendo para ti…</div>
 <div id="final" class="msg">
   <h1 id="title">Para ti</h1>
@@ -64,6 +68,11 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // ---------- Personalización por URL: ?para=Ana&msg=Te%20quiero&de=Nico ----------
 const params = new URLSearchParams(location.search);
@@ -85,12 +94,12 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // ---------- Escena ----------
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 } catch (e) {
   document.getElementById('nowebgl').style.display = 'flex';
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -100,7 +109,30 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
 
-scene.add(new THREE.HemisphereLight(0xffe8f0, 0x2a0a1a, 1.0));
+// fondo degradado
+(() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 512;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#12030c'); g.addColorStop(0.45, '#3b0c25'); g.addColorStop(0.75, '#24071a'); g.addColorStop(1, '#070106');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t;
+})();
+
+// reflejos suaves (mapa de entorno)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.3;
+
+// post-procesado: brillo (bloom)
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.6, 0.86);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0xffe8f0, 0x2a0a1a, 0.7));
 const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(4, 8, 6); scene.add(key);
 const fill = new THREE.DirectionalLight(0xffc0d0, 0.7); fill.position.set(-6, 1, 5); scene.add(fill);
 const rim = new THREE.PointLight(0xff4d8d, 40, 40, 2); rim.position.set(-5, 3, -5); scene.add(rim);
@@ -111,10 +143,11 @@ scene.add(world);
 
 // ---------- Geometrías ----------
 function makePetal(w, h, cupR, curl, p) {
-  const g = new THREE.PlaneGeometry(w, h, 8, 10);
+  const g = new THREE.PlaneGeometry(w, h, 12, 14);
   g.translate(0, h / 2, 0);
   const pos = g.attributes.position;
   const colors = [];
+  const ph = Math.random() * 6;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i), y = pos.getY(i);
     const v = y / h;
@@ -122,7 +155,9 @@ function makePetal(w, h, cupR, curl, p) {
     x *= wf;
     let z = -(x * x) / (2 * cupR) + curl * Math.pow(v, 3);
     z += 0.012 * Math.sin(x * 40) * v; // leve ondulación
-    pos.setXYZ(i, x, y, z);
+    z += 0.025 * Math.sin(x * 30 + ph) * Math.pow(v, 4) * (0.4 + p); // borde ondulado
+    const yy = y - 0.06 * h * Math.pow(Math.abs(x) / (w * 0.5 + 1e-4), 2) * v * v;
+    pos.setXYZ(i, x, yy, z);
     // color: base oscura, centro intenso, borde algo oscuro
     const shade = (0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, v * 0.85 + 0.08))) * (0.72 + 0.28 * p);
     colors.push(shade, shade * 0.97, shade * 0.97);
@@ -151,6 +186,23 @@ function makeLeaf() {
   return g;
 }
 
+// textura de pétalo: base más clara, venas finas y borde algo oscuro
+const petalTex = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 256, 0, 0);
+  g.addColorStop(0, 'rgb(255,215,190)'); g.addColorStop(0.12, 'rgb(205,150,150)');
+  g.addColorStop(0.35, '#ffffff'); g.addColorStop(0.85, '#ffffff'); g.addColorStop(1, 'rgb(170,130,140)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 256);
+  x.strokeStyle = 'rgba(110,20,40,0.10)'; x.lineWidth = 1;
+  for (let i = 0; i < 46; i++) {
+    const ex = (i / 45) * 128; x.beginPath(); x.moveTo(64 + (ex - 64) * 0.15, 256);
+    x.quadraticCurveTo(64 + (ex - 64) * 0.6, 140, ex + (Math.random() - .5) * 8, 0); x.stroke();
+  }
+  for (let i = 0; i < 1500; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '90,0,20'},0.05)`; x.fillRect(Math.random() * 128, Math.random() * 256, 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+})();
+
 const N_PETALS = 28;
 const petalGeos = [], petalInfo = [];
 for (let k = 0; k < N_PETALS; k++) {
@@ -170,7 +222,7 @@ const sepalGeo = makePetal(0.09, 0.26, 0.05, -0.05, 1);
 const leafGeo = makeLeaf();
 
 const stemMat = new THREE.MeshStandardMaterial({ color: 0x2f6b2a, roughness: 0.6 });
-const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7a32, roughness: 0.55, side: THREE.DoubleSide });
+const leafMat = new THREE.MeshPhysicalMaterial({ color: 0x2e7a32, roughness: 0.45, side: THREE.DoubleSide, clearcoat: 0.4, clearcoatRoughness: 0.5 });
 const sepalMat = new THREE.MeshStandardMaterial({ color: 0x356f2c, roughness: 0.6, side: THREE.DoubleSide });
 
 // ---------- Ramo: posiciones finales ----------
@@ -228,10 +280,11 @@ class Rose {
 
     // flor
     const hue = rand(0.965, 1.0) % 1;
-    const col = new THREE.Color().setHSL(hue, rand(0.82, 0.95), rand(0.36, 0.44));
+    const col = new THREE.Color().setHSL(hue, rand(0.88, 0.98), rand(0.27, 0.34));
     const mat = new THREE.MeshPhysicalMaterial({
-      color: col, vertexColors: true, side: THREE.DoubleSide,
-      roughness: 0.48, sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color(0xff7a9a),
+      color: col, map: petalTex, vertexColors: true, side: THREE.DoubleSide,
+      roughness: 0.55, sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color(0xc23a5a),
+      envMapIntensity: 0.35,
     });
     this.head = new THREE.Group();
     this.head.position.set(0, L, 0);
@@ -311,6 +364,14 @@ const FINAL = 15.9;
 
 // ---------- Papel del ramo ----------
 const coneR = y => lerp(0.3, 2.2, (y + 3.6) / 4.1);
+const paperTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5000; i++) { const v = 225 + Math.random() * 30; x.fillStyle = `rgba(${v},${v},${v},0.5)`; x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1); }
+  x.strokeStyle = 'rgba(200,180,170,0.25)';
+  for (let i = 0; i < 60; i++) { x.beginPath(); const y = Math.random() * 256; x.moveTo(0, y); x.lineTo(256, y + (Math.random() - .5) * 20); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 2); return t;
+})();
 function makeWrap(color, topR, botR, h, pleats, amp, wave) {
   const g = new THREE.CylinderGeometry(topR, botR, h, 128, 10, true);
   g.translate(0, h / 2, 0);
@@ -323,13 +384,13 @@ function makeWrap(color, topR, botR, h, pleats, amp, wave) {
     pos.setXYZ(i, x * k, y + wave * Math.sin(th * pleats * 0.5) * Math.pow(v, 4), z * k);
   }
   g.computeVertexNormals();
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
+  return new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color, map: paperTex, roughness: 0.85, sheen: 0.25, sheenColor: new THREE.Color(0xffe0e8), envMapIntensity: 0.4, side: THREE.DoubleSide }));
 }
 const wrapGroup = new THREE.Group();
 wrapGroup.position.y = -3.6;
 world.add(wrapGroup);
-const wrapOuter = makeWrap(0xf1dcc4, 2.2, 0.3, 4.1, 14, 0.045, 0.18);
-const wrapInner = makeWrap(0xf7b9cc, 2.5, 0.32, 4.35, 18, 0.05, 0.25);
+const wrapOuter = makeWrap(0xc98d9c, 2.2, 0.3, 4.1, 14, 0.045, 0.18);
+const wrapInner = makeWrap(0xe3c6ad, 2.5, 0.32, 4.35, 18, 0.05, 0.25);
 wrapInner.rotation.y = 0.2;
 wrapGroup.add(wrapInner, wrapOuter);
 const bundle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 1.2, 16), stemMat);
@@ -339,7 +400,7 @@ wrapGroup.scale.set(0.6, 0, 0.6);
 wrapGroup.visible = false;
 
 // ---------- Lazo ----------
-const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.55, roughness: 0.3 });
+const ribbonMat = new THREE.MeshPhysicalMaterial({ color: 0xe0ac4a, metalness: 0.8, roughness: 0.25, clearcoat: 1, envMapIntensity: 1.4 });
 const bow = new THREE.Group();
 const bandY = -2.45;
 const band = new THREE.Mesh(new THREE.TorusGeometry(coneR(bandY) * 1.05 + 0.03, 0.055, 10, 80), ribbonMat);
@@ -377,7 +438,7 @@ function radialTex(inner, outer) {
 }
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(15, 15),
-  new THREE.MeshBasicMaterial({ map: radialTex('rgba(255,110,160,0.55)', 'rgba(255,110,160,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  new THREE.MeshBasicMaterial({ map: radialTex('rgba(255,110,160,0.22)', 'rgba(255,110,160,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
 );
 ground.rotation.x = -Math.PI / 2; ground.position.y = -3.22;
 world.add(ground);
@@ -406,9 +467,99 @@ const spMat = new THREE.ShaderMaterial({
 const sparkles = new THREE.Points(spGeo, spMat);
 scene.add(sparkles);
 
+// ---------- Flores de relleno (nube / gypsophila) ----------
+const babyGroup = new THREE.Group();
+world.add(babyGroup);
+const babyStemMat = new THREE.MeshStandardMaterial({ color: 0x6f8f5a, roughness: 0.7 });
+const babyFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe6ee, emissiveIntensity: 0.35, roughness: 0.6 });
+const florets = [];
+const babyTips = [];
+for (let j = 0; j < 12; j++) {
+  const a = j / 12 * Math.PI * 2 + 0.15;
+  const r = j % 2 ? 1.45 : 0.55;
+  babyTips.push(new THREE.Vector3(Math.cos(a) * r, (j % 2 ? 1.75 : 2.45) + rand(-0.1, 0.15), Math.sin(a) * r));
+}
+for (const tip of babyTips) {
+  const mid = BASE.clone().lerp(tip, 0.75);
+  const stem = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([BASE.clone(), mid, tip]), 20, 0.012, 4), babyStemMat);
+  babyGroup.add(stem);
+  for (let k = 0; k < 34; k++) {
+    const d = new THREE.Vector3(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.05, 0.42));
+    florets.push({ p: tip.clone().add(d), s: rand(0.028, 0.05) });
+    if (k % 6 === 0) {
+      const tw = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(tip.clone().addScaledVector(d, -0.6), tip.clone().add(d)), 2, 0.006, 3), babyStemMat);
+      babyGroup.add(tw);
+    }
+  }
+}
+const floretGeo = new THREE.IcosahedronGeometry(1, 1);
+const floretMesh = new THREE.InstancedMesh(floretGeo, babyFlowerMat, florets.length);
+babyGroup.add(floretMesh);
+function setBaby(t) {
+  babyGroup.visible = t > 0;
+  babyGroup.children.forEach(c => { if (c !== floretMesh) c.scale.setScalar(1); });
+  for (let i = 0; i < florets.length; i++) {
+    const f = florets[i];
+    const lt = clamp(t * 1.6 - (i % 34) / 34 * 0.6);
+    dummy.position.copy(f.p); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(f.s * easeOutBack(lt));
+    dummy.updateMatrix(); floretMesh.setMatrixAt(i, dummy.matrix);
+  }
+  floretMesh.instanceMatrix.needsUpdate = true;
+  babyGroup.scale.set(1, Math.max(0.001, easeOut(clamp(t * 2))), 1);
+  babyGroup.position.y = BASE.y * (1 - babyGroup.scale.y);
+}
+
+// ---------- Bokeh (luces desenfocadas de fondo) ----------
+const BK = 46;
+const bkPos = new Float32Array(BK * 3), bkCol = new Float32Array(BK * 3), bkSize = new Float32Array(BK), bkPh = new Float32Array(BK);
+const bkPal = [new THREE.Color(0xff5c8a), new THREE.Color(0xffb36b), new THREE.Color(0xff9ec0), new THREE.Color(0xb05cff)];
+for (let i = 0; i < BK; i++) {
+  bkPos.set([rand(-22, 22), rand(-10, 14), rand(-30, -14)], i * 3);
+  const c = bkPal[i % bkPal.length]; bkCol.set([c.r, c.g, c.b], i * 3);
+  bkSize[i] = rand(40, 130); bkPh[i] = rand(0, 100);
+}
+const bkGeo = new THREE.BufferGeometry();
+bkGeo.setAttribute('position', new THREE.BufferAttribute(bkPos, 3));
+bkGeo.setAttribute('color', new THREE.BufferAttribute(bkCol, 3));
+bkGeo.setAttribute('size', new THREE.BufferAttribute(bkSize, 1));
+bkGeo.setAttribute('phase', new THREE.BufferAttribute(bkPh, 1));
+const bkMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() } },
+  vertexShader: `attribute float size; attribute float phase; attribute vec3 color; uniform float uTime; uniform float uPR; varying vec3 vC; varying float vA;
+    void main(){ vec3 p = position; p.x += sin(uTime * 0.15 + phase) * 1.5; p.y += cos(uTime * 0.12 + phase) * 1.0;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; vC = color;
+      vA = 0.05 + 0.035 * sin(uTime * 0.6 + phase); gl_PointSize = size * uPR * (12.0 / -mv.z); }`,
+  fragmentShader: `varying vec3 vC; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0;
+      float a = smoothstep(1.0, 0.82, d) * (0.65 + 0.35 * d); gl_FragColor = vec4(vC, a * vA); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+scene.add(new THREE.Points(bkGeo, bkMat));
+
+// ---------- Luciérnagas doradas que suben ----------
+const FF = 90;
+const ffPos = new Float32Array(FF * 3), ffPh = new Float32Array(FF), ffSp = new Float32Array(FF);
+for (let i = 0; i < FF; i++) { ffPos.set([rand(-7, 7), rand(0, 12), rand(-6, 4)], i * 3); ffPh[i] = rand(0, 100); ffSp[i] = rand(0.2, 0.6); }
+const ffGeo = new THREE.BufferGeometry();
+ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+ffGeo.setAttribute('phase', new THREE.BufferAttribute(ffPh, 1));
+ffGeo.setAttribute('speed', new THREE.BufferAttribute(ffSp, 1));
+const ffMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uOn: { value: 0 } },
+  vertexShader: `attribute float phase; attribute float speed; uniform float uTime; uniform float uPR; varying float vA;
+    void main(){ vec3 p = position; p.y = mod(p.y + uTime * speed, 12.0) - 5.0;
+      p.x += sin(uTime * 0.7 + phase) * 0.4; p.z += cos(uTime * 0.5 + phase) * 0.4;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+      float tw = 0.5 + 0.5 * sin(uTime * 3.0 + phase); vA = tw;
+      gl_PointSize = (5.0 + 6.0 * tw) * uPR * (10.0 / -mv.z); }`,
+  fragmentShader: `uniform float uOn; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5);
+      float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(1.0, 0.78, 0.4, a * vA * uOn); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+scene.add(new THREE.Points(ffGeo, ffMat));
+
 // ---------- Pétalos que caen ----------
 const FP = 70;
-const fallMat = new THREE.MeshStandardMaterial({ color: 0xd81e4a, side: THREE.DoubleSide, roughness: 0.5, vertexColors: true });
+const fallMat = new THREE.MeshPhysicalMaterial({ color: 0xd81e4a, map: petalTex, side: THREE.DoubleSide, roughness: 0.5, vertexColors: true, sheen: 1, sheenColor: new THREE.Color(0xff8fa8) });
 const falling = new THREE.InstancedMesh(petalGeos[14], fallMat, FP);
 falling.frustumCulled = false;
 scene.add(falling);
@@ -445,6 +596,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 }
 addEventListener('resize', resize);
 
@@ -479,15 +631,19 @@ function frame() {
   const ce = easeInOut(clamp((T - ASSEMBLE) / 4.5));
   const asp = camera.aspect;
   const fieldD = Math.max(14, 17.5 / asp);
-  const bouqD = Math.max(12, 8.2 / asp);
+  const bouqD = Math.max(13, 8.6 / asp);
   const d = lerp(fieldD, bouqD, ce);
-  const camY = lerp(1.6, 3.4, ce) + Math.sin(T * 0.3) * 0.15;
+  const camY = lerp(3.6, 3.4, ce) + Math.sin(T * 0.3) * 0.15;
   camera.position.set(Math.sin(T * 0.12) * 0.6, camY, d);
-  look.set(0, lerp(-0.3, 0.9, ce), 0);
+  look.set(0, lerp(-0.1, 0.55, ce), 0);
   camera.lookAt(look);
 
   // destellos
   spMat.uniforms.uTime.value = T;
+  bkMat.uniforms.uTime.value = T;
+  ffMat.uniforms.uTime.value = T;
+  ffMat.uniforms.uOn.value = clamp((T - ASSEMBLE - 2) / 3);
+  setBaby(clamp((T - ASSEMBLE - 2.4) / 2.2));
   sparkles.rotation.y = T * 0.02;
 
   // pétalos cayendo
@@ -514,7 +670,7 @@ function frame() {
   if (T > FINAL + 2.5) { elReplay.classList.add('show'); elHint.classList.add('show'); }
   if (T > FINAL + 9) elHint.classList.remove('show');
 
-  renderer.render(scene, camera);
+  composer.render();
   requestAnimationFrame(frame);
 }
 resize();
