@@ -1,6 +1,6 @@
 # 🌹 Rosas para ti
 
-Flores virtuales en 3D: al abrir el enlace, las rosas crecen desde la tierra, florecen, y luego se juntan girando para formar un ramo envuelto con un lazo dorado.
+Flores virtuales en 3D hechas de partículas: al abrir el enlace, miles de chispas de luz se juntan y forman capullos sobre sus tallos, las rosas florecen y el ramo se arma girando, atado con un lazo dorado. Unas 300.000 partículas dibujadas con shaders propios (GLSL), sin imágenes ni modelos 3D.
 
 ## Personalizar el mensaje
 
@@ -12,4 +12,6 @@ Agrega parámetros al enlace:
 
 Ejemplo: `https://TU-SITIO.vercel.app/?para=Ana&msg=Feliz%20cumpleaños&de=Nico`
 
-Hecho con [Three.js](https://threejs.org/) (incluido en `vendor/`). Sitio estático, sin build.
+- `q` — cantidad de partículas (ej. `&q=0.5` para celulares lentos)
+
+Hecho con [Three.js](https://threejs.org/) (incluido en `vendor/`). El código del ramo está en `rosas.js`. Sitio estático, sin build.
